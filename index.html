@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Snake Game Arcade 2.0 🐍</title>
+<style>
+body {
+  background: #0f172a;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  margin: 0;
+  overflow: hidden;
+}
+
+h1 { margin-top: 20px; }
+
+canvas {
+  background: #0f172a;
+  display: block;
+  margin: 20px auto;
+  border: 3px solid #f97316;
+}
+
+#info {
+  margin-top: 10px;
+  font-size: 18px;
+}
+
+button {
+  margin: 5px;
+  padding: 8px 14px;
+  background: #f97316;
+  border: none;
+  cursor: pointer;
+  font-weight: bold;
+  border-radius: 6px;
+  transition: 0.2s;
+}
+
+button:hover { background: #fb923c; }
+
+#difficultyLabel { margin-top: 10px; font-weight: bold; }
+
+#stageFlash {
+  position: absolute;
+  top: 50px;
+  width: 100%;
+  text-align: center;
+  font-size: 40px;
+  font-weight: bold;
+  color: #f97316;
+  opacity: 0;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+
+<h1>Snake Game Arcade 2.0 🐍</h1>
+
+<div>
+  <button onclick="setDifficulty(250,'Very Easy')">Very Easy</button>
+  <button onclick="setDifficulty(200,'Easy')">Easy</button>
+  <button onclick="setDifficulty(150,'Normal')">Normal</button>
+  <button onclick="setDifficulty(100,'Hard')">Hard</button>
+  <button onclick="setDifficulty(60,'Very Hard')">Very Hard</button>
+</div>
+
+<div id="difficultyLabel">Difficulty: Normal</div>
+<div id="stageFlash"></div>
+
+<canvas id="gameCanvas" width="400" height="400"></canvas>
+
+<div id="info">
+  Stage: <span id="stage">1</span> |
+  Score: <span id="score">0</span> |
+  High Score: <span id="highScore">0</span>
+</div>
+
+<button onclick="startGame()">Restart Game</button>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const boxSize = 20;
+const canvasSize = 400;
+
+// Game state
+let snake = [], direction = null, moveQueue = [];
+let food, score = 0, speed = 150, gameLoop, difficultyName = "Normal";
+let currentStage = 0, particles = [];
+let foodType = "normal";
+let speedTimer = 0;
+
+// High score
+let highScore = localStorage.getItem("snakeHighScore") || 0;
+document.getElementById("highScore").textContent = highScore;
+
+// Stage definitions & colors
+const stages = [
+  {blocks: [], color:"#6b7280", bg:"#0f172a"},
+  {blocks:[{x:5,y:5},{x:5,y:6},{x:5,y:7}], color:"#fbbf24", bg:"#1e293b"},
+  {blocks:[{x:10,y:10},{x:10,y:11},{x:10,y:12},{x:11,y:12},{x:12,y:12}], color:"#22d3ee", bg:"#111827"},
+  {blocks:[{x:2,y:15},{x:3,y:15},{x:4,y:15},{x:5,y:15}], color:"#f43f5e", bg:"#1e3a8a"},
+  {blocks: [], color:"#a78bfa", bg:"#111827"}
+];
+
+// Sound effects
+const eatSound = new Audio("https://www.soundjay.com/button/beep-07.wav");
+const stageSound = new Audio("https://www.soundjay.com/button/beep-09.wav");
+const gameOverSound = new Audio("https://www.soundjay.com/button/beep-10.wav");
+
+// Difficulty
+function setDifficulty(selectedSpeed, name) {
+  speed = selectedSpeed;
+  difficultyName = name;
+  document.getElementById("difficultyLabel").textContent = "Difficulty: " + difficultyName;
+  startGame();
+}
+
+// Start game
+function startGame() {
+  snake = [{ x: 200, y: 200 }];
+  direction = null;
+  moveQueue = [];
+  score = 0;
+  currentStage = 0;
+  speedTimer = 0;
+  particles = [];
+  document.getElementById("score").textContent="0";
+  document.getElementById("stage").textContent=currentStage+1;
+  createFood();
+  clearInterval(gameLoop);
+  gameLoop = setInterval(updateGame,speed);
+}
+
+// Create food
+function createFood() {
+  food = {
+    x: Math.floor(Math.random() * (canvasSize / boxSize)) * boxSize,
+    y: Math.floor(Math.random() * (canvasSize / boxSize)) * boxSize,
+    pulse: 0
+  };
+  // Random food type
+  const rand = Math.random();
+  if(rand<0.7) foodType="normal";
+  else if(rand<0.9) foodType="speed";
+  else foodType="bonus";
+}
+
+// Keyboard
+document.addEventListener("keydown", e=>{
+  let lastDir = direction || "RIGHT";
+  if((e.key==="ArrowLeft"||e.key==="a")&&lastDir!=="RIGHT") moveQueue.push("LEFT");
+  if((e.key==="ArrowRight"||e.key==="d")&&lastDir!=="LEFT") moveQueue.push("RIGHT");
+  if((e.key==="ArrowUp"||e.key==="w")&&lastDir!=="DOWN") moveQueue.push("UP");
+  if((e.key==="ArrowDown"||e.key==="s")&&lastDir!=="UP") moveQueue.push("DOWN");
+});
+
+// Game over
+function gameOver() {
+  clearInterval(gameLoop);
+  gameOverSound.play();
+  if(score>highScore){
+    highScore = score;
+    localStorage.setItem("snakeHighScore",highScore);
+    document.getElementById("highScore").textContent=highScore;
+  }
+  alert(`Game Over!\nScore: ${score}\nDifficulty: ${difficultyName}`);
+  startGame();
+}
+
+// Particle effect
+function createParticles(x,y,color,count=10){
+  for(let i=0;i<count;i++){
+    particles.push({
+      x:x+boxSize/2,
+      y:y+boxSize/2,
+      vx:(Math.random()-0.5)*2,
+      vy:(Math.random()-0.5)*2,
+      alpha:1,
+      color:color
+    });
+  }
+}
+
+// Stage flash
+function flashStage(stageNum){
+  stageSound.play();
+  const flash = document.getElementById("stageFlash");
+  flash.textContent="Stage "+(stageNum+1);
+  flash.style.opacity=1;
+  setTimeout(()=>{flash.style.opacity=0;},500);
+}
+
+// Update loop
+function updateGame(){
+  // Speed timer
+  if(speedTimer>0) speedTimer--;
+
+  // Background color per stage
+  ctx.fillStyle=stages[currentStage].bg;
+  ctx.fillRect(0,0,canvasSize,canvasSize);
+
+  // Process next direction
+  if(moveQueue.length>0) direction = moveQueue.shift();
+
+  // Draw obstacles
+  ctx.fillStyle=stages[currentStage].color;
+  stages[currentStage].blocks.forEach(b=>ctx.fillRect(b.x*boxSize,b.y*boxSize,boxSize,boxSize));
+
+  // Draw food with pulse
+  food.pulse += 0.1;
+  let radius = boxSize/2 + Math.sin(food.pulse)*2;
+  if(foodType==="normal") ctx.fillStyle="lime";
+  else if(foodType==="speed") ctx.fillStyle="#fcd34d";
+  else ctx.fillStyle="#a5f3fc";
+  ctx.beginPath();
+  ctx.arc(food.x+boxSize/2,food.y+boxSize/2,radius,0,Math.PI*2);
+  ctx.fill();
+
+  // Update particles
+  particles.forEach((p,i)=>{
+    p.x+=p.vx; p.y+=p.vy; p.alpha-=0.02;
+    if(p.alpha<=0) particles.splice(i,1);
+    else{
+      ctx.fillStyle=`rgba(255,255,255,${p.alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x,p.y,2,0,Math.PI*2);
+      ctx.fill();
+    }
+  });
+
+  // Move snake
+  let headX=snake[0].x, headY=snake[0].y;
+  if(direction==="LEFT") headX-=boxSize;
+  if(direction==="RIGHT") headX+=boxSize;
+  if(direction==="UP") headY-=boxSize;
+  if(direction==="DOWN") headY+=boxSize;
+
+  // Eat food
+  if(headX===food.x && headY===food.y){
+    // Add score
+    if(foodType==="normal"){
+      if(difficultyName==="Very Easy"||difficultyName==="Easy") score+=3;
+      else if(difficultyName==="Normal") score+=9;
+      else score+=12;
+    }else if(foodType==="bonus") score+=20;
+    else if(foodType==="speed"){
+      speedTimer = 10;
+      clearInterval(gameLoop);
+      gameLoop = setInterval(updateGame, Math.max(30,speed-50));
+    }
+
+    document.getElementById("score").textContent=score;
+    createFood();
+    createParticles(headX,headY,"white",15);
+    eatSound.play();
+
+    // Stage progression
+    if(score%30===0){
+      currentStage=(currentStage+1)%stages.length;
+      document.getElementById("stage").textContent=currentStage+1;
+      flashStage(currentStage);
+    }
+  } else {
+    snake.pop();
+  }
+
+  let newHead={x:headX,y:headY};
+
+  if(headX<0||headY<0||headX>=canvasSize||headY>=canvasSize||
+    checkCollision(newHead,snake)||
+    stages[currentStage].blocks.some(b=>headX===b.x*boxSize && headY===b.y*boxSize)
+  ){ gameOver(); return; }
+
+  snake.unshift(newHead);
+
+  // Draw snake gradient tail
+  snake.forEach((part,index)=>{
+    let ratio=index/snake.length;
+    let grad=ctx.createRadialGradient(part.x+boxSize/2,part.y+boxSize/2,1,part.x+boxSize/2,part.y+boxSize/2,boxSize/2);
+    grad.addColorStop(0,"#f97316");
+    grad.addColorStop(1,`rgba(249,115,22,${0.3+0.7*(1-ratio)})`);
+    ctx.fillStyle=grad;
+    ctx.beginPath();
+    ctx.arc(part.x+boxSize/2,part.y+boxSize/2,boxSize/2.2,0,Math.PI*2);
+    ctx.fill();
+
+    // Head eyes
+    if(index===0){
+      ctx.fillStyle="white";
+      ctx.beginPath();
+      ctx.arc(part.x+boxSize/4,part.y+boxSize/3,boxSize/8,0,Math.PI*2);
+      ctx.arc(part.x+boxSize*3/4,part.y+boxSize/3,boxSize/8,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle="black";
+      ctx.beginPath();
+      ctx.arc(part.x+boxSize/4,part.y+boxSize/3,boxSize/16,0,Math.PI*2);
+      ctx.arc(part.x+boxSize*3/4,part.y+boxSize/3,boxSize/16,0,Math.PI*2);
+      ctx.fill();
+    }
+  });
+
+  // Reset speed after timer
+  if(speedTimer===0 && direction){
+    clearInterval(gameLoop);
+    gameLoop=setInterval(updateGame,speed);
+  }
+}
+
+// Collision
+function checkCollision(head,body){
+  return body.some(part=>head.x===part.x && head.y===part.y);
+}
+
+startGame();
+</script>
+
+</body>
+</html>
